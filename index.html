@@ -1,0 +1,125 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>TSLA 5m Analyst</title>
+    <style>
+      body { font-family: system-ui, Arial; padding: 24px; max-width: 900px; margin: 0 auto; }
+      .card { padding: 18px; border: 1px solid #ddd; border-radius: 14px; }
+      .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+      .big { font-size: 34px; font-weight: 800; }
+      .muted { color: #666; }
+      button { padding: 10px 14px; border-radius: 12px; border: 1px solid #ccc; cursor: pointer; }
+      code { background: #f6f6f6; padding: 6px 10px; border-radius: 10px; }
+      pre { background: #0b0b0b; color: #f3f3f3; padding: 14px; border-radius: 14px; white-space: pre-wrap; }
+      .btn-primary { font-weight: 700; }
+    </style>
+  </head>
+  <body>
+    <h1>TSLA 5-Minute Analyst</h1>
+
+    <div class="card">
+      <div class="muted">Auto-refreshes every 30 seconds</div>
+      <div id="display" class="big">Loading…</div>
+      <div id="meta" class="muted"></div>
+
+      <div class="row" style="margin-top:14px;">
+        <button id="copyCandleBtn">Copy Close / Volume</button>
+        <code id="copyText">—</code>
+      </div>
+
+      <div class="row" style="margin-top:14px;">
+        <button class="btn-primary" id="analyzeBtn">Analyze this candle</button>
+        <button id="copyAnalysisBtn" disabled>Copy analysis</button>
+        <span id="status" class="muted"></span>
+      </div>
+
+      <div style="margin-top:14px;">
+        <div class="muted">Analysis</div>
+        <pre id="analysisBox">—</pre>
+      </div>
+    </div>
+
+    <script>
+      let latest = { close: null, volume: null, ts: null };
+      let latestLine = "—";
+
+      function fmtVol(v) {
+        if (v >= 1e6) return (v / 1e6).toFixed(2).replace(/\.00$/, "") + "M";
+        if (v >= 1e3) return Math.round(v / 1e3) + "k";
+        return String(v);
+      }
+
+      async function refresh() {
+        const r = await fetch("/api/tsla-5m");
+        const j = await r.json();
+
+        if (j.error) {
+          document.getElementById("display").textContent = "Error: " + j.error;
+          document.getElementById("copyText").textContent = "—";
+          return;
+        }
+
+        latest.close = Number(j.close);
+        latest.volume = Number(j.volume);
+        latest.ts = j.ts;
+
+        const closeStr = Number(j.close).toFixed(2).replace(/\.00$/, "");
+        const volStr = fmtVol(Number(j.volume));
+        latestLine = `${closeStr} / ${volStr}`;
+
+        document.getElementById("display").textContent = latestLine;
+        document.getElementById("copyText").textContent = latestLine;
+
+        const dt = new Date(j.ts);
+        document.getElementById("meta").textContent = "Candle timestamp: " + dt.toLocaleString();
+      }
+
+      document.getElementById("copyCandleBtn").addEventListener("click", async () => {
+        await navigator.clipboard.writeText(latestLine);
+        const btn = document.getElementById("copyCandleBtn");
+        btn.textContent = "Copied!";
+        setTimeout(() => (btn.textContent = "Copy Close / Volume"), 900);
+      });
+
+      document.getElementById("analyzeBtn").addEventListener("click", async () => {
+        if (latest.close == null || latest.volume == null) return;
+        const status = document.getElementById("status");
+        const box = document.getElementById("analysisBox");
+        const copyBtn = document.getElementById("copyAnalysisBtn");
+
+        status.textContent = "Analyzing…";
+        copyBtn.disabled = true;
+
+        const r = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ close: latest.close, volume: latest.volume, ts: latest.ts })
+        });
+
+        const j = await r.json();
+        if (j.error) {
+          box.textContent = "Error: " + (j.details ? JSON.stringify(j.details) : j.error);
+          status.textContent = "Analysis failed";
+          return;
+        }
+
+        box.textContent = j.analysis || "—";
+        status.textContent = "Done";
+        copyBtn.disabled = false;
+      });
+
+      document.getElementById("copyAnalysisBtn").addEventListener("click", async () => {
+        const text = document.getElementById("analysisBox").textContent;
+        await navigator.clipboard.writeText(text);
+        const btn = document.getElementById("copyAnalysisBtn");
+        btn.textContent = "Copied!";
+        setTimeout(() => (btn.textContent = "Copy analysis"), 900);
+      });
+
+      refresh();
+      setInterval(refresh, 30000);
+    </script>
+  </body>
+</html>
